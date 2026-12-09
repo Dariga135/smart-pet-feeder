@@ -1,0 +1,871 @@
+[
+  {
+    "id": "tab_feeder",
+    "type": "tab",
+    "label": "Smart Pet Feeder",
+    "disabled": false,
+    "info": "Умная кормушка: MQTT -> дашборд, CSV, статистика, команды"
+  },
+  {
+    "id": "tls_hivemq",
+    "type": "tls-config",
+    "name": "HiveMQ Cloud TLS",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true,
+    "alpnprotocol": ""
+  },
+  {
+    "id": "broker_hivemq",
+    "type": "mqtt-broker",
+    "name": "HiveMQ Cloud",
+    "broker": "xxxxxxxxxxxxxxxx.s1.eu.hivemq.cloud",
+    "port": "8883",
+    "tls": "tls_hivemq",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "closeTopic": "",
+    "willTopic": ""
+  },
+  {
+    "id": "ui_tab_feeder",
+    "type": "ui_tab",
+    "name": "Умная кормушка",
+    "icon": "pets",
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "ui_grp_levels",
+    "type": "ui_group",
+    "name": "Корм и вода",
+    "tab": "ui_tab_feeder",
+    "order": 1,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "ui_grp_feed",
+    "type": "ui_group",
+    "name": "Кормление",
+    "tab": "ui_tab_feeder",
+    "order": 2,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "ui_grp_stats",
+    "type": "ui_group",
+    "name": "Статистика",
+    "tab": "ui_tab_feeder",
+    "order": 3,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "ui_grp_log",
+    "type": "ui_group",
+    "name": "Журнал событий",
+    "tab": "ui_tab_feeder",
+    "order": 4,
+    "disp": true,
+    "width": "6",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "in_data",
+    "type": "mqtt in",
+    "name": "data (QoS 0)",
+    "topic": "narxoz/iot/feeder/+/data",
+    "qos": "0",
+    "datatype": "json",
+    "broker": "broker_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 80,
+    "wires": [
+      [
+        "fn_parse",
+        "trg_watchdog"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "fn_parse",
+    "type": "function",
+    "name": "Разбор телеметрии",
+    "func": "// Разбор телеметрии кормушки + контроль потерь по seq\nconst d = msg.payload;\nif (typeof d !== 'object' || d.food === undefined) {\n    node.warn('Неверный формат телеметрии');\n    return null;\n}\nconst last = context.get('lastSeq_' + d.dev);\nlet lost = context.get('lost_' + d.dev) || 0;\nif (last !== undefined && d.seq > last + 1) {\n    lost += d.seq - last - 1;\n}\ncontext.set('lastSeq_' + d.dev, d.seq);\ncontext.set('lost_' + d.dev, lost);\n\nconst now = Date.now();\nconst prev = context.get('prevTime') || now;\ncontext.set('prevTime', now);\nconst interval = ((now - prev) / 1000).toFixed(1);\n\nlet alarms = [];\nif (d.err) {\n    alarms.push('⚠ датчик корма');\n}\nif (d.lowF) {\n    alarms.push('мало корма');\n}\nif (d.lowW) {\n    alarms.push('мало воды');\n}\nconst alarmText = alarms.length ? alarms.join(', ') : '✔ всё в порядке';\n\nreturn [\n    { topic: 'Корм, %', payload: d.err ? null : d.food },\n    { topic: 'Вода, %', payload: d.water },\n    { payload: d.err ? 0 : d.food },\n    { payload: d.water },\n    { payload: alarmText },\n    { payload: d.last },\n    { payload: d.time ? d.next : '--:-- (нет времени NTP)' },\n    { payload: d.today + ' из 10' },\n    { payload: d.sched || 'выключено' },\n    { payload: d.portion },\n    { payload: d.rssi + ' дБм' },\n    { payload: lost + ' (seq ' + d.seq + ')' },\n    { payload: interval + ' с' },\n    { payload: [new Date().toISOString(), d.dev, d.seq, d.food, d.dist, d.water, d.wraw, d.lowF, d.lowW, d.err, d.today, d.time, d.rssi].join(',') }\n];\n",
+    "outputs": 14,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 80,
+    "wires": [
+      [
+        "ch_levels"
+      ],
+      [
+        "ch_levels"
+      ],
+      [
+        "g_food"
+      ],
+      [
+        "g_water"
+      ],
+      [
+        "t_alarm"
+      ],
+      [
+        "t_last"
+      ],
+      [
+        "t_next"
+      ],
+      [
+        "t_today"
+      ],
+      [
+        "t_sched"
+      ],
+      [
+        "sl_portion"
+      ],
+      [
+        "t_rssi"
+      ],
+      [
+        "t_lost"
+      ],
+      [
+        "t_interval"
+      ],
+      [
+        "file_data"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "g_food",
+    "type": "ui_gauge",
+    "name": "Корм",
+    "group": "ui_grp_levels",
+    "order": 1,
+    "width": 3,
+    "height": 3,
+    "gtype": "donut",
+    "title": "Корм",
+    "label": "%",
+    "format": "{{value}}",
+    "min": 0,
+    "max": "100",
+    "colors": [
+      "#d62728",
+      "#f2a900",
+      "#2ca02c"
+    ],
+    "seg1": "20",
+    "seg2": "30",
+    "diff": false,
+    "className": "",
+    "x": 700,
+    "y": 20,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "g_water",
+    "type": "ui_gauge",
+    "name": "Вода",
+    "group": "ui_grp_levels",
+    "order": 2,
+    "width": 3,
+    "height": 3,
+    "gtype": "donut",
+    "title": "Вода",
+    "label": "%",
+    "format": "{{value}}",
+    "min": 0,
+    "max": "100",
+    "colors": [
+      "#d62728",
+      "#f2a900",
+      "#1f77b4"
+    ],
+    "seg1": "20",
+    "seg2": "30",
+    "diff": false,
+    "className": "",
+    "x": 700,
+    "y": 60,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "ch_levels",
+    "type": "ui_chart",
+    "name": "График уровней",
+    "group": "ui_grp_levels",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "label": "Уровень корма и воды, %",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "ждём данные...",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "100",
+    "removeOlder": "1",
+    "removeOlderPoints": "",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#f2a900",
+      "#1f77b4",
+      "#ff7f0e",
+      "#2ca02c",
+      "#98df8a",
+      "#d62728",
+      "#ff9896",
+      "#9467bd",
+      "#c5b0d5"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 710,
+    "y": 100,
+    "wires": [
+      []
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_alarm",
+    "type": "ui_text",
+    "group": "ui_grp_levels",
+    "order": 4,
+    "width": 0,
+    "height": 0,
+    "name": "Состояние",
+    "label": "Состояние",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 140,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_last",
+    "type": "ui_text",
+    "group": "ui_grp_feed",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "name": "Последнее кормление",
+    "label": "Последнее кормление",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 700,
+    "y": 180,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_next",
+    "type": "ui_text",
+    "group": "ui_grp_feed",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "Следующее по расписанию",
+    "label": "Следующее по расписанию",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 700,
+    "y": 220,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_today",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "name": "Порций сегодня",
+    "label": "Порций сегодня",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 260,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_sched",
+    "type": "ui_text",
+    "group": "ui_grp_feed",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "Расписание",
+    "label": "Расписание",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 300,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_rssi",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 4,
+    "width": 0,
+    "height": 0,
+    "name": "Сигнал Wi-Fi",
+    "label": "Сигнал Wi-Fi",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 340,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_lost",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 5,
+    "width": 0,
+    "height": 0,
+    "name": "Потеряно пакетов",
+    "label": "Потеряно пакетов",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 380,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_interval",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 6,
+    "width": 0,
+    "height": 0,
+    "name": "Интервал данных",
+    "label": "Интервал данных",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 420,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "file_data",
+    "type": "file",
+    "name": "Сохранить в CSV",
+    "filename": "feeder_data.csv",
+    "filenameType": "str",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 710,
+    "y": 460,
+    "wires": [
+      []
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "trg_watchdog",
+    "type": "trigger",
+    "name": "Нет данных 30 с",
+    "op1": "",
+    "op2": "⚠ Нет данных от кормушки более 30 секунд",
+    "op1type": "nul",
+    "op2type": "str",
+    "duration": "30",
+    "extend": true,
+    "overrideDelay": false,
+    "units": "s",
+    "reset": "",
+    "bytopic": "all",
+    "topic": "topic",
+    "outputs": 1,
+    "x": 380,
+    "y": 160,
+    "wires": [
+      [
+        "toast"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "in_event",
+    "type": "mqtt in",
+    "name": "event (QoS 1)",
+    "topic": "narxoz/iot/feeder/+/event",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "broker_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 560,
+    "wires": [
+      [
+        "fn_events"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "fn_events",
+    "type": "function",
+    "name": "Статистика и журнал",
+    "func": "// События: статистика за день, журнал, оповещения\nconst e = msg.payload;\nconst now = new Date();\nconst today = now.toISOString().slice(0, 10);\nif (flow.get('statDay') !== today) {\n    flow.set('statDay', today);\n    flow.set('feedCount', 0);\n    flow.set('bySource', { schedule: 0, button: 0, remote: 0 });\n}\nlet feedCount = flow.get('feedCount') || 0;\nconst bySource = flow.get('bySource') || { schedule: 0, button: 0, remote: 0 };\nif (e.type === 'feed') {\n    feedCount++;\n    bySource[e.reason] = (bySource[e.reason] || 0) + 1;\n}\nflow.set('feedCount', feedCount);\nflow.set('bySource', bySource);\n\nconst names = {\n    feed: 'Кормление', feed_rejected: 'Отклонено', low_food: 'Мало корма', low_water: 'Мало воды',\n    sensor_fault: 'Датчик корма', schedule: 'Расписание', portion: 'Порция', cmd_rejected: 'Команда отклонена',\n    feed_empty: 'Корм не высыпался'\n};\nconst sources = { schedule: 'по расписанию', button: 'кнопка', remote: 'с дашборда' };\nlet detail = e.reason;\nif (e.type === 'feed') {\n    detail = (sources[e.reason] || e.reason) + ', корм ' + e.before + '% → ' + e.after + '%';\n}\nif (e.type === 'feed_rejected') {\n    const why = { too_soon: 'слишком часто', daily_limit: 'дневной лимит', busy: 'уже кормит', bad_portions: 'неверная порция' };\n    detail = why[e.reason] || e.reason;\n}\nconst log = flow.get('eventLog') || [];\nlog.unshift({ time: now.toLocaleTimeString('ru-RU'), type: names[e.type] || e.type, value: e.value, detail: detail });\nwhile (log.length > 10) {\n    log.pop();\n}\nflow.set('eventLog', log);\n\nlet alert = null;\nif (e.type === 'low_food' && e.value === 1) {\n    alert = { payload: '⚠ Мало корма! Пора досыпать.' };\n}\nif (e.type === 'low_water' && e.value === 1) {\n    alert = { payload: '⚠ Мало воды в поилке!' };\n}\nif (e.type === 'sensor_fault' && e.value === 1) {\n    alert = { payload: '⚠ Датчик уровня корма не отвечает' };\n}\nif (e.type === 'feed_rejected') {\n    alert = { payload: 'Кормление отклонено: ' + detail };\n}\nif (e.type === 'feed_empty') {\n    alert = { payload: '⚠ Корм не высыпался — контейнер пуст или заслонка застряла' };\n}\nif (e.type === 'cmd_rejected') {\n    alert = { payload: '⚠ Кормушка отклонила неверную команду' };\n}\n\nconst csv = [now.toISOString(), e.dev, e.type, e.value, e.reason, e.before === undefined ? '' : e.before, e.after === undefined ? '' : e.after].join(',');\nconst srcText = 'расписание ' + (bySource.schedule || 0) + ' · кнопка ' + (bySource.button || 0) + ' · дашборд ' + (bySource.remote || 0);\nreturn [\n    { payload: feedCount },\n    { payload: srcText },\n    { payload: log },\n    alert,\n    { payload: csv }\n];\n",
+    "outputs": 5,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 560,
+    "wires": [
+      [
+        "t_feeds"
+      ],
+      [
+        "t_sources"
+      ],
+      [
+        "tpl_log"
+      ],
+      [
+        "toast"
+      ],
+      [
+        "file_events"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_feeds",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "Кормлений сегодня",
+    "label": "Кормлений сегодня",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 520,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_sources",
+    "type": "ui_text",
+    "group": "ui_grp_stats",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "Источник",
+    "label": "Источник",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 560,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "tpl_log",
+    "type": "ui_template",
+    "group": "ui_grp_log",
+    "name": "Таблица событий",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "format": "<table style=\"width:100%;font-size:13px\">\n  <tr><th align=\"left\">Время</th><th align=\"left\">Событие</th><th align=\"left\">Знач.</th><th align=\"left\">Подробно</th></tr>\n  <tr ng-repeat=\"r in msg.payload\">\n    <td>{{r.time}}</td><td>{{r.type}}</td><td>{{r.value}}</td><td>{{r.detail}}</td>\n  </tr>\n</table>",
+    "storeOutMessages": true,
+    "fwdInMessages": true,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 700,
+    "y": 600,
+    "wires": [
+      []
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "file_events",
+    "type": "file",
+    "name": "События в CSV",
+    "filename": "feeder_events.csv",
+    "filenameType": "str",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 700,
+    "y": 640,
+    "wires": [
+      []
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "in_status",
+    "type": "mqtt in",
+    "name": "status (retained, LWT)",
+    "topic": "narxoz/iot/feeder/+/status",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "broker_hivemq",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 720,
+    "wires": [
+      [
+        "fn_status"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "fn_status",
+    "type": "function",
+    "name": "Статус устройства",
+    "func": "const online = msg.payload === 'online';\nconst text = online ? '🟢 в сети' : '🔴 НЕ В СЕТИ';\nconst alert = online ? null : { payload: '⚠ Кормушка отключилась (сработал Last Will)' };\nreturn [{ payload: text }, alert];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 720,
+    "wires": [
+      [
+        "t_status"
+      ],
+      [
+        "toast"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "t_status",
+    "type": "ui_text",
+    "group": "ui_grp_feed",
+    "order": 4,
+    "width": 0,
+    "height": 0,
+    "name": "Кормушка",
+    "label": "Кормушка",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "className": "",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#000000",
+    "x": 690,
+    "y": 700,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "toast",
+    "type": "ui_toast",
+    "position": "top right",
+    "displayTime": "6",
+    "highlight": "#d62728",
+    "sendall": true,
+    "outputs": 0,
+    "ok": "OK",
+    "cancel": "",
+    "raw": false,
+    "className": "",
+    "topic": "Кормушка",
+    "name": "Всплывающее оповещение",
+    "x": 720,
+    "y": 760,
+    "wires": [],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "b_feed1",
+    "type": "ui_button",
+    "name": "Покормить 1",
+    "group": "ui_grp_feed",
+    "order": 5,
+    "width": 3,
+    "height": 1,
+    "passthru": false,
+    "label": "Покормить (1)",
+    "tooltip": "",
+    "color": "#ffffff",
+    "bgcolor": "#2ca02c",
+    "className": "",
+    "icon": "",
+    "payload": "{\"feed\": 1}",
+    "payloadType": "json",
+    "topic": "",
+    "topicType": "str",
+    "x": 130,
+    "y": 820,
+    "wires": [
+      [
+        "out_cmd"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "b_feed2",
+    "type": "ui_button",
+    "name": "Покормить 2",
+    "group": "ui_grp_feed",
+    "order": 6,
+    "width": 3,
+    "height": 1,
+    "passthru": false,
+    "label": "Покормить (2)",
+    "tooltip": "",
+    "color": "#ffffff",
+    "bgcolor": "#1f77b4",
+    "className": "",
+    "icon": "",
+    "payload": "{\"feed\": 2}",
+    "payloadType": "json",
+    "topic": "",
+    "topicType": "str",
+    "x": 130,
+    "y": 860,
+    "wires": [
+      [
+        "out_cmd"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "sl_portion",
+    "type": "ui_slider",
+    "name": "Порция по расписанию",
+    "label": "Порций за раз",
+    "tooltip": "",
+    "group": "ui_grp_feed",
+    "order": 7,
+    "width": 0,
+    "height": 0,
+    "passthru": false,
+    "outs": "end",
+    "topic": "",
+    "topicType": "str",
+    "min": "1",
+    "max": "3",
+    "step": "1",
+    "className": "",
+    "x": 150,
+    "y": 900,
+    "wires": [
+      [
+        "fn_portion"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "fn_portion",
+    "type": "function",
+    "name": "В команду portion",
+    "func": "const p = Math.round(Number(msg.payload));\nif (isNaN(p) || p < 1 || p > 3) {\n    return null;\n}\nreturn { payload: { portion: p } };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 900,
+    "wires": [
+      [
+        "out_cmd"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "in_sched",
+    "type": "ui_text_input",
+    "name": "Новое расписание",
+    "label": "Новое расписание (напр. 08:00, 13:00, 19:00)",
+    "tooltip": "",
+    "group": "ui_grp_feed",
+    "order": 8,
+    "width": 0,
+    "height": 0,
+    "passthru": false,
+    "mode": "text",
+    "delay": "0",
+    "topic": "",
+    "sendOnBlur": false,
+    "className": "",
+    "topicType": "str",
+    "x": 140,
+    "y": 940,
+    "wires": [
+      [
+        "fn_sched"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "fn_sched",
+    "type": "function",
+    "name": "Проверка расписания",
+    "func": "// \"08:00, 13:00\" -> {\"schedule\":[\"08:00\",\"13:00\"]} с проверкой\nconst text = String(msg.payload || '').trim();\nconst parts = text === '' ? [] : text.split(/[ ,;]+/).filter(s => s.length > 0);\nconst ok = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;\nif (parts.length > 4 || !parts.every(p => ok.test(p))) {\n    return [null, { payload: 'Неверный формат. Пример: 08:00, 13:00, 19:00 (до 4 времён)' }];\n}\nreturn [{ payload: { schedule: parts } }, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 380,
+    "y": 940,
+    "wires": [
+      [
+        "out_cmd"
+      ],
+      [
+        "toast"
+      ]
+    ],
+    "z": "tab_feeder"
+  },
+  {
+    "id": "out_cmd",
+    "type": "mqtt out",
+    "name": "cmd (QoS 1)",
+    "topic": "narxoz/iot/feeder/01/cmd",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker_hivemq",
+    "x": 620,
+    "y": 880,
+    "wires": [],
+    "z": "tab_feeder"
+  }
+]
